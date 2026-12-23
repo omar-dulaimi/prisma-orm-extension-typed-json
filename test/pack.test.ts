@@ -18,9 +18,9 @@ describe('registry', () => {
     ]);
   });
 
-  test('indexes each under its native type, so a column can find it', () => {
-    expect(typedCodecRegistry.byTargetType('jsonb').map((d) => d.codecId)).toContain('typed/json@1');
-    expect(typedCodecRegistry.byTargetType('text').map((d) => d.codecId)).toContain('typed/text@1');
+  test('names a built-in Postgres data type for each, so a column can be stored', () => {
+    expect(typedCodecRegistry.descriptorFor('typed/json@1')?.dataType).toBe('pg/jsonb');
+    expect(typedCodecRegistry.descriptorFor('typed/text@1')?.dataType).toBe('pg/text');
   });
 });
 
@@ -32,13 +32,6 @@ describe('pack metadata', () => {
       familyId: 'sql',
       targetId: 'postgres',
     });
-  });
-
-  test('declares the storage backing for each codec id', () => {
-    expect(typedPackMeta.types.storage).toEqual([
-      { typeId: 'typed/json@1', familyId: 'sql', targetId: 'postgres', nativeType: 'jsonb' },
-      { typeId: 'typed/text@1', familyId: 'sql', targetId: 'postgres', nativeType: 'text' },
-    ]);
   });
 
   test('points the emitter at a codec-types entrypoint that this package actually exports', () => {
@@ -53,32 +46,6 @@ describe('pack metadata', () => {
   });
 });
 
-/**
- * The PSL door. `types { Settings = typed.Json("PrismaJson.Settings") }` has to produce exactly the
- * params the TypeScript helper produces, or the two authoring styles would drift apart.
- */
-describe('PSL type constructors', () => {
-  const presets = typedPackMeta.authoring.type.typed;
-
-  test('registers Json and Text under the `typed` namespace', () => {
-    expect(Object.keys(presets).sort()).toEqual(['Json', 'Text']);
-  });
-
-  test.each([
-    ['Json', 'typed/json@1', 'jsonb'],
-    ['Text', 'typed/text@1', 'text'],
-  ] as const)('%s takes one string argument and maps it to tsType over %s', (name, codecId, nativeType) => {
-    const preset = presets[name];
-    expect(preset.kind).toBe('typeConstructor');
-    expect(preset.args).toEqual([{ kind: 'string', name: 'tsType' }]);
-    expect(preset.output).toEqual({
-      codecId,
-      nativeType,
-      typeParams: { tsType: { kind: 'arg', index: 0 } },
-    });
-  });
-});
-
 describe('runtime descriptor', () => {
   test('exposes both codecs through the runtime codecs slot', () => {
     expect(typedRuntimeDescriptor.codecs().map((c) => c.codecId).sort()).toEqual(['typed/json@1', 'typed/text@1']);
@@ -90,17 +57,8 @@ describe('runtime descriptor', () => {
 });
 
 describe('control descriptor', () => {
-  type Hook = { expandNativeType?: (input: { nativeType: string }) => string };
-  const hooks = (
-    typedExtensionDescriptor.types as { codecTypes?: { controlPlaneHooks?: Record<string, Hook> } } | undefined
-  )?.codecTypes?.controlPlaneHooks;
-
-  test('registers a control hook for each codec, so db init can expand the native type', () => {
-    expect(Object.keys(hooks ?? {}).sort()).toEqual(['typed/json@1', 'typed/text@1']);
-  });
-
-  test('expandNativeType is the identity: these are built-in Postgres types', () => {
-    expect(hooks?.['typed/json@1']?.expandNativeType?.({ nativeType: 'jsonb' })).toBe('jsonb');
-    expect(hooks?.['typed/text@1']?.expandNativeType?.({ nativeType: 'text' })).toBe('text');
+  test('carries the pack metadata and binds to the postgres target', () => {
+    expect(typedExtensionDescriptor).toMatchObject({ id: 'typed-json', types: typedPackMeta.types });
+    expect(typedExtensionDescriptor.create()).toEqual({ familyId: 'sql', targetId: 'postgres' });
   });
 });

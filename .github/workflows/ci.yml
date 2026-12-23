@@ -48,7 +48,7 @@ jobs:
         run: pnpm verify:package
 
   e2e:
-    name: End-to-end against Postgres, both authoring doors
+    name: End-to-end against Postgres
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -64,7 +64,6 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgresql://postgres:pg@localhost:5432/pnzj
-      DATABASE_URL_PSL: postgresql://postgres:pg@localhost:5432/pnzj_psl
     steps:
       - uses: actions/checkout@v5
 
@@ -86,34 +85,25 @@ jobs:
         working-directory: e2e/fixture
         run: pnpm install --no-frozen-lockfile
 
-      - name: Emit both contracts (TypeScript builder and PSL)
+      - name: Emit the contract
         working-directory: e2e/fixture
-        run: |
-          pnpm emit
-          pnpm emit:psl
+        run: pnpm emit
 
       - name: Assert both codecs reached both contract planes, type expressions intact
         working-directory: e2e/fixture
-        run: |
-          node ../assert-contract.mjs src/prisma/contract.json Account
-          node ../assert-contract.mjs src/psl/contract.json Profile
+        run: node ../assert-contract.mjs src/prisma/contract.json Account
 
       - name: The emitted types are real (negative controls inside the file)
         working-directory: e2e/fixture
         run: pnpm typecheck
 
-      - name: Create the databases from the contracts
+      - name: Create the database from the contract
         working-directory: e2e/fixture
-        run: |
-          pnpm ensure:psl-db
-          pnpm db:init
-          pnpm db:init:psl
+        run: pnpm db:init
 
-      - name: Values pass through untouched on real columns, both doors
+      - name: Values pass through untouched on real columns
         working-directory: e2e/fixture
-        run: |
-          pnpm check
-          pnpm check:psl
+        run: pnpm check
 
       - name: Negative control, the type proof must fail when a declared type is widened
         working-directory: e2e/fixture

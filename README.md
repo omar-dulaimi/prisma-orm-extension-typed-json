@@ -25,7 +25,7 @@ declare global {
 
 Account: model('Account', {
   fields: {
-    id: field.id.uuidv7String(),
+    id: field.column(type.UuidString()).id().onCreate(gen.uuid(7)),
     settings: field.column(typedJson<PrismaJson.Settings>('PrismaJson.Settings')),
     status: field.column(typedText<'draft' | 'published'>("'draft' | 'published'")),
   },
@@ -47,15 +47,20 @@ validates on write and read from a zod schema.
 ## 1. Install the package
 
 ```sh
-npm install prisma-orm-extension-typed-json @prisma/orm-postgres@8.0.0-rc.5 @prisma/cli-engine@0.2.0
-npm install -D prisma@next
+npm install prisma-orm-extension-typed-json
+```
+
+In a project without Prisma 8 yet, install Prisma's packages too:
+
+```sh
+npm install @prisma/orm-postgres@^8.0.1 @prisma/orm-framework@^8.0.1 @prisma/orm-family-sql@^8.0.1 @prisma/orm-target-postgres@^8.0.1 @prisma/orm-toolchain@^8.0.1 pg@^8.22.0
+npm install -D prisma@^8.0.1 @types/pg
 ```
 
 No validator library is pulled in. `@prisma/orm-postgres` is the Prisma 8 facade your app talks to,
-`@prisma/cli-engine` provides `definePrismaConfig` for `prisma.config.ts` (it has to be a direct
-dependency for that import to resolve), and `prisma` is the unified CLI. This package's version
-always matches the Prisma release it targets (see Versioning below), so keep it aligned with
-`@prisma/orm-postgres`.
+the other `@prisma/orm-*` packages are the ones it is built from, and `prisma` is the unified CLI,
+which also provides `definePrismaConfig` for `prisma.config.ts`. Keep all of Prisma's packages on the
+same release.
 
 ## 2. Register it in the config
 
@@ -63,7 +68,7 @@ Prisma 8 uses this registration when it emits your contract and plans migrations
 
 ```ts
 // prisma.config.ts
-import { definePrismaConfig } from '@prisma/cli-engine';
+import { definePrismaConfig } from 'prisma/config';
 import { defineConfig as ormConfig } from '@prisma/orm-postgres/config';
 import { typedExtensionDescriptor } from 'prisma-orm-extension-typed-json/control';
 
@@ -79,63 +84,60 @@ export default definePrismaConfig({
 ## 3. Register it on the client
 
 Prisma 8 uses this registration when your app runs queries. Pass your emitted `Contract` type
-explicitly so the client is fully typed, not `unknown`:
+to `contractFromJson` so the client is fully typed, not `unknown`:
 
 ```ts
 // src/prisma/db.ts
 import postgres from '@prisma/orm-postgres/runtime';
+import { contractFromJson } from '@prisma/orm-postgres/static';
 import { typedRuntimeDescriptor } from 'prisma-orm-extension-typed-json/runtime';
 import type { Contract } from './contract.d';
 import contractJson from './contract.json' with { type: 'json' };
 
-export const db = postgres<Contract>({ contractJson, url, extensions: [typedRuntimeDescriptor] });
+const contract = contractFromJson<Contract>(contractJson);
+
+export const db = postgres({ contract, url, extensions: [typedRuntimeDescriptor] });
 ```
 
 ## 4. Use it in your contract
 
-With the TypeScript builder, add the pack next to `models` and declare columns with `typedJson` and
-`typedText`:
+These columns need a contract written with the TypeScript builder. Add the pack to the first argument,
+under its id `'typed-json'`, and declare columns with `typedJson` and `typedText`:
 
 ```ts
-import { defineContract } from '@prisma/orm-postgres/contract-builder';
+import { defineContract, postgres18, postgresDriver } from '@prisma/orm-postgres/contract-builder';
 import { typedJson, typedText } from 'prisma-orm-extension-typed-json/column-types';
 import typedPack from 'prisma-orm-extension-typed-json/pack';
 
-export const contract = defineContract({}, ({ field, model }) => ({
-  extensions: { typedJson: typedPack },
-  models: {
-    Account: model('Account', {
-      fields: {
-        id: field.id.uuidv7String(),
-        settings: field.column(typedJson<PrismaJson.Settings>('PrismaJson.Settings')),
-        status: field.column(typedText<'draft' | 'published'>("'draft' | 'published'")),
-      },
-    }),
-  },
-}));
+// The PostgreSQL version your app runs on: postgres15 to postgres18.
+const requiredCapabilities = [...postgres18, ...postgresDriver];
+
+export const contract = defineContract(
+  { requiredCapabilities, extensions: { 'typed-json': typedPack } },
+  ({ field, gen, model, type }) => ({
+    models: {
+      Account: model('Account', {
+        fields: {
+          id: field.column(type.UuidString()).id().onCreate(gen.uuid(7)),
+          settings: field.column(typedJson<PrismaJson.Settings>('PrismaJson.Settings')),
+          status: field.column(typedText<'draft' | 'published'>("'draft' | 'published'")),
+        },
+      }),
+    },
+  }),
+);
 ```
 
-With PSL, the same columns need no TypeScript at all:
-
-```prisma
-types {
-  Settings = typed.Json("PrismaJson.Settings")
-  Status   = typed.Text("'draft' | 'published'")
-}
-
-model Account {
-  id       String   @id @default(uuid())
-  settings Settings
-  status   Status
-}
-```
-
-Both doors emit the same `contract.d.ts`:
+The emitted `contract.d.ts` has:
 
 ```ts
 readonly settings: PrismaJson.Settings;
 readonly status: 'draft' | 'published';
 ```
+
+A `.prisma` contract cannot declare them on Prisma 8.0: a type constructor there can only set
+parameters of the database type, and the TypeScript expression is not one. The `typed.Json(...)` and
+`typed.Text(...)` constructors of the release-candidate versions are therefore gone.
 
 ## 5. Apply and query
 
@@ -161,8 +163,8 @@ there. The idea survives unchanged:
 
 | prisma-json-types-generator | this package |
 | --- | --- |
-| `/// [Settings]` on a `Json` field | `typedJson<PrismaJson.Settings>('PrismaJson.Settings')`, or `typed.Json("PrismaJson.Settings")` in PSL |
-| `/// !['draft' \| 'published']` on a `String` field | `typedText<'draft' \| 'published'>("'draft' \| 'published'")`, or `typed.Text(...)` in PSL |
+| `/// [Settings]` on a `Json` field | `typedJson<PrismaJson.Settings>('PrismaJson.Settings')` |
+| `/// !['draft' \| 'published']` on a `String` field | `typedText<'draft' \| 'published'>("'draft' \| 'published'")` |
 | `declare global { namespace PrismaJson { ... } }` | unchanged, keep the file |
 | types only, no runtime validation | the same |
 
@@ -181,8 +183,6 @@ reach for a validator codec instead.
 ## Versioning and status
 
 Versions mirror the Prisma release this package targets, the same convention Prisma's own extensions
-use: installing `prisma-orm-extension-typed-json@8.0.0-rc.5` gets you the build for Prisma `8.0.0-rc.5`.
-A fix released between Prisma versions appends a counter (`8.0.0-rc.5.1`), which semver orders after
-its base and before the next Prisma release.
-
-Early; tracks the Prisma v8 release-candidate line, which is still moving.
+use: `prisma-orm-extension-typed-json@8.0.1` is built and tested on Prisma `8.0.1`. It accepts later
+Prisma 8 releases too (`^8.0.1`). For a Prisma 8 release candidate, install the version of this package
+with the same number, such as `8.0.0-rc.5`.
