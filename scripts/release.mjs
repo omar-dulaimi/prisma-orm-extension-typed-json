@@ -9,7 +9,8 @@
  * semantic-release outright rather than fighting it.
  *
  * Decision rules:
- * - The target version is read from `peerDependencies["@prisma/orm-target-postgres"]`.
+ * - The target version is read from `devDependencies["@prisma/orm-target-postgres"]`, the exact release
+ *   this package is built and tested on. The peer range is wider, so it cannot name one release.
  * - If the target is not on npm yet (a Prisma bump just landed), release it. This is the automatic
  *   path: every push to main runs this and quietly exits when there is nothing to do.
  * - If the target is already published, release nothing - unless FIX_RELEASE=true (a deliberate,
@@ -70,10 +71,10 @@ export function publishedVersions(name) {
 async function main() {
   const pkgPath = join(repo, 'package.json');
   const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
-  const target = pkg.peerDependencies?.['@prisma/orm-target-postgres'];
+  const target = pkg.devDependencies?.['@prisma/orm-target-postgres'];
   if (!target || !/^\d+\.\d+\.\d+/.test(target)) {
     throw new Error(
-      `peerDependencies["@prisma/orm-target-postgres"] must be an exact version, got: ${target}`,
+      `devDependencies["@prisma/orm-target-postgres"] must be an exact version, got: ${target}`,
     );
   }
 

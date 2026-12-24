@@ -27,18 +27,12 @@ const settings = table?.columns?.settings;
 const status = table?.columns?.status;
 
 check(settings?.codecId === 'typed/json@1', 'the storage plane records typed/json@1 for settings');
-check(settings?.nativeType === 'jsonb', 'settings is backed by jsonb');
+check(settings?.dataType === 'pg/jsonb', 'settings is backed by jsonb');
 check(status?.codecId === 'typed/text@1', 'the storage plane records typed/text@1 for status');
-check(status?.nativeType === 'text', 'status is backed by text');
+check(status?.dataType === 'pg/text', 'status is backed by text');
 
-// The PSL door stores params on the named type (`storage.types.<Name>`) and points the column at
-// it through `typeRef`; the TypeScript door stores params on the column itself. Either way the
-// expression must survive.
-const namedTypes = contract.storage?.types ?? {};
-const paramsOf = (column) => column?.typeParams ?? namedTypes[column?.typeRef]?.typeParams;
-
-const settingsParams = paramsOf(settings);
-const statusParams = paramsOf(status);
+const settingsParams = settings?.typeParams;
+const statusParams = status?.typeParams;
 check(settingsParams?.tsType === 'PrismaJson.Settings', `settings carries tsType PrismaJson.Settings (got ${settingsParams?.tsType})`);
 check(statusParams?.tsType === "'draft' | 'published'", `status carries the literal union (got ${statusParams?.tsType})`);
 

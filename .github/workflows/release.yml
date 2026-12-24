@@ -57,7 +57,7 @@ jobs:
         run: pnpm build
 
       # scripts/release.mjs: version = the Prisma release this package targets, read from the
-      # @prisma/orm-target-postgres peer dependency. Releases happen when that version is not on npm
+      # exact @prisma/orm-target-postgres dev dependency. Releases happen when that version is not on npm
       # yet (a Prisma bump just merged) or on a manual fix_release dispatch; every other run prints
       # "nothing to release" and exits 0. No npm token anywhere: auth is the OIDC exchange alone.
       - name: Release

@@ -13,7 +13,7 @@
  * prisma-orm-extension-zod-json instead.
  */
 import type { JsonValue } from '@prisma/orm-framework/contract/types';
-import type { ProjectionExpr } from '@prisma/orm-family-sql/relational-core/ast';
+import { CastExpr, type ProjectionExpr } from '@prisma/orm-family-sql/relational-core/ast';
 import {
   type CodecCallContext,
   CodecImpl,
@@ -21,15 +21,15 @@ import {
   type ColumnHelperFor,
   type ColumnSpec,
   column,
+  type DataTypeValue,
 } from '@prisma/orm-framework/components/codec';
 import { PostgresCodecDescriptor, definePostgresCodecs } from '@prisma/orm-target-postgres/target/codec-descriptor';
+import { pgJsonb, pgJsonbEnumRefusal, pgText } from '@prisma/orm-target-postgres/target/data-types';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { assertTsType, type TypedParams, typedParamsSchema } from './ts-type.js';
 
 export const TYPED_JSON_CODEC_ID = 'typed/json@1' as const;
 export const TYPED_TEXT_CODEC_ID = 'typed/text@1' as const;
-const JSONB = 'jsonb' as const;
-const TEXT = 'text' as const;
 
 export class TypedJsonCodecClass<T> extends CodecImpl<
   typeof TYPED_JSON_CODEC_ID,
@@ -37,20 +37,20 @@ export class TypedJsonCodecClass<T> extends CodecImpl<
   string | JsonValue,
   T
 > {
-  async encode(value: T, _ctx: CodecCallContext): Promise<string> {
+  async toWire(value: T, _ctx: CodecCallContext): Promise<string> {
     return JSON.stringify(value);
   }
 
-  async decode(wire: string | JsonValue, _ctx: CodecCallContext): Promise<T> {
+  async fromWire(wire: string | JsonValue, _ctx: CodecCallContext): Promise<T> {
     return (typeof wire === 'string' ? JSON.parse(wire) : wire) as T;
   }
 
-  encodeJson(value: T): JsonValue {
-    return value as unknown as JsonValue;
+  toDataTypeValue(value: T): DataTypeValue {
+    return this.dataTypeValueOf(value as unknown as JsonValue);
   }
 
-  decodeJson(json: JsonValue): T {
-    return json as unknown as T;
+  fromDataTypeValue(value: DataTypeValue): T {
+    return value.value as unknown as T;
   }
 }
 
@@ -60,68 +60,73 @@ export class TypedTextCodecClass<T extends string> extends CodecImpl<
   string,
   T
 > {
-  async encode(value: T, _ctx: CodecCallContext): Promise<string> {
+  async toWire(value: T, _ctx: CodecCallContext): Promise<string> {
     return value;
   }
 
-  async decode(wire: string, _ctx: CodecCallContext): Promise<T> {
+  async fromWire(wire: string, _ctx: CodecCallContext): Promise<T> {
     return wire as T;
   }
 
-  encodeJson(value: T): JsonValue {
-    return value;
+  toDataTypeValue(value: T): DataTypeValue {
+    return this.dataTypeValueOf(value);
   }
 
-  decodeJson(json: JsonValue): T {
-    return json as T;
+  fromDataTypeValue(value: DataTypeValue): T {
+    return value.value as T;
   }
 }
 
 export class TypedJsonDescriptor extends PostgresCodecDescriptor<TypedParams> {
-  protected override nativeType(): string {
-    return JSONB;
-  }
-
-  /** Already JSON on the wire; relation loading can project the column as-is. */
+  /** The document's JSON text, so `fromWire` parses it inside a loaded relation exactly as it parses a row. */
   protected override jsonProjection(expression: ProjectionExpr): ProjectionExpr {
-    return expression;
+    return CastExpr.as(expression, 'text');
   }
 
+  override readonly jsonType = 'any' as const;
+  override readonly dataType = pgJsonb.id;
+  override readonly enumRefusal = pgJsonbEnumRefusal;
   override readonly codecId = TYPED_JSON_CODEC_ID;
   override readonly traits = ['equality'] as const;
-  override readonly targetTypes = [JSONB] as const;
   override readonly paramsSchema: StandardSchemaV1<TypedParams> = typedParamsSchema;
 
   override renderOutputType(params: TypedParams): string {
+    return params.tsType;
+  }
+
+  /** The client types `create`, `update` and filters from this; without it they accept any value of the storage type. */
+  override renderInputType(params: TypedParams): string {
     return params.tsType;
   }
 
   override factory(_params: TypedParams): (ctx: CodecInstanceContext) => TypedJsonCodecClass<unknown> {
-    return () => new TypedJsonCodecClass<unknown>(this);
+    return () => new TypedJsonCodecClass<unknown>(this, pgJsonb);
   }
 }
 
 export class TypedTextDescriptor extends PostgresCodecDescriptor<TypedParams> {
-  protected override nativeType(): string {
-    return TEXT;
-  }
-
   protected override jsonProjection(expression: ProjectionExpr): ProjectionExpr {
     return expression;
   }
 
+  override readonly jsonType = 'string' as const;
+  override readonly dataType = pgText.id;
   override readonly codecId = TYPED_TEXT_CODEC_ID;
   // Same traits as the built-in pg/text@1, so every string operation keeps working on the column.
   override readonly traits = ['equality', 'order', 'textual'] as const;
-  override readonly targetTypes = [TEXT] as const;
   override readonly paramsSchema: StandardSchemaV1<TypedParams> = typedParamsSchema;
 
   override renderOutputType(params: TypedParams): string {
     return params.tsType;
   }
 
+  /** The client types `create`, `update` and filters from this; without it they accept any value of the storage type. */
+  override renderInputType(params: TypedParams): string {
+    return params.tsType;
+  }
+
   override factory(_params: TypedParams): (ctx: CodecInstanceContext) => TypedTextCodecClass<string> {
-    return () => new TypedTextCodecClass<string>(this);
+    return () => new TypedTextCodecClass<string>(this, pgText);
   }
 }
 
@@ -138,10 +143,9 @@ export const typedTextDescriptor = new TypedTextDescriptor();
 export function typedJson<T>(tsType: string): ColumnSpec<TypedJsonCodecClass<T>, TypedParams> {
   const params: TypedParams = { tsType: assertTsType('typedJson', tsType) };
   return column(
-    (_ctx: CodecInstanceContext) => new TypedJsonCodecClass<T>(typedJsonDescriptor),
+    (_ctx: CodecInstanceContext) => new TypedJsonCodecClass<T>(typedJsonDescriptor, pgJsonb),
     typedJsonDescriptor.codecId,
     params,
-    JSONB,
   );
 }
 
@@ -154,10 +158,9 @@ export function typedJson<T>(tsType: string): ColumnSpec<TypedJsonCodecClass<T>,
 export function typedText<T extends string>(tsType: string): ColumnSpec<TypedTextCodecClass<T>, TypedParams> {
   const params: TypedParams = { tsType: assertTsType('typedText', tsType) };
   return column(
-    (_ctx: CodecInstanceContext) => new TypedTextCodecClass<T>(typedTextDescriptor),
+    (_ctx: CodecInstanceContext) => new TypedTextCodecClass<T>(typedTextDescriptor, pgText),
     typedTextDescriptor.codecId,
     params,
-    TEXT,
   );
 }
 
