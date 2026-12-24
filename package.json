@@ -23,6 +23,7 @@
     "@prisma/orm-family-sql": "8.0.1",
     "@prisma/orm-framework": "8.0.1",
     "@prisma/orm-target-postgres": "8.0.1",
+    "@prisma/orm-toolchain": "8.0.1",
     "@types/node": "22.19.0",
     "tsdown": "0.22.8",
     "typescript": "5.9.3",

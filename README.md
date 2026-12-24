@@ -154,12 +154,14 @@ surfaces as a clear error naming what is absent, not silent misbehaviour.
 For all of this inside a runnable app, see
 [prisma-orm-extension-typed-json-example](https://github.com/omar-dulaimi/prisma-orm-extension-typed-json-example):
 a small preferences service with a typed settings column, a literal-union status, a discriminated-union
-payload, an HTTP boundary that validates, and the psql experiment that shows where the type stops.
+payload, an HTTP boundary that validates, and the psql experiment that shows where the type stops. It is
+written for Prisma `8.0.0-rc.5`, so its setup differs from the steps above.
 
 ## Migrating from prisma-json-types-generator
 
 Prisma 8 has no generated client to patch and no generator hook, so the generator itself cannot run
-there. The idea survives unchanged:
+there. The idea survives, in a contract written with the TypeScript builder. If your schema is a
+`.prisma` file, that contract has to move to TypeScript first.
 
 | prisma-json-types-generator | this package |
 | --- | --- |
@@ -182,7 +184,6 @@ reach for a validator codec instead.
 
 ## Versioning and status
 
-Versions mirror the Prisma release this package targets, the same convention Prisma's own extensions
-use: `prisma-orm-extension-typed-json@8.0.1` is built and tested on Prisma `8.0.1`. It accepts later
-Prisma 8 releases too (`^8.0.1`). For a Prisma 8 release candidate, install the version of this package
-with the same number, such as `8.0.0-rc.5`.
+Versions mirror the Prisma release this package targets: `prisma-orm-extension-typed-json@8.0.1` is
+built and tested on Prisma `8.0.1`. It accepts later Prisma 8 releases too (`^8.0.1`). For a Prisma 8
+release candidate, install the version of this package with the same number, such as `8.0.0-rc.5`.

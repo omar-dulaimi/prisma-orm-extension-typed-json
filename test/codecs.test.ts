@@ -31,8 +31,8 @@ describe('typed/json@1 is a passthrough over jsonb', () => {
     const codec = jsonCodec();
     const value = { nested: { deep: [1, 2, 3] } };
     const stored = codec.toDataTypeValue(value);
-    expect(stored.value).toEqual(value);
-    expect(codec.fromDataTypeValue(stored)).toEqual(value);
+    expect(stored.value).toBe(value);
+    expect(codec.fromDataTypeValue(stored)).toBe(value);
   });
 
   test('never validates: a value the declared type would forbid passes through untouched', async () => {
@@ -79,6 +79,11 @@ describe('the descriptors identify themselves and render the type verbatim', () 
   test('renderOutputType prints the stored expression exactly', () => {
     expect(typedJsonDescriptor.renderOutputType({ tsType: 'PrismaJson.Settings' })).toBe('PrismaJson.Settings');
     expect(typedTextDescriptor.renderOutputType({ tsType: "'draft' | 'published'" })).toBe("'draft' | 'published'");
+  });
+
+  test('renderInputType prints it too, so the client checks what an app writes', () => {
+    expect(typedJsonDescriptor.renderInputType({ tsType: 'PrismaJson.Settings' })).toBe('PrismaJson.Settings');
+    expect(typedTextDescriptor.renderInputType({ tsType: "'draft' | 'published'" })).toBe("'draft' | 'published'");
   });
 });
 

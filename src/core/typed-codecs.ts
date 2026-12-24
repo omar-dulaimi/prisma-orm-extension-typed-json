@@ -94,6 +94,11 @@ export class TypedJsonDescriptor extends PostgresCodecDescriptor<TypedParams> {
     return params.tsType;
   }
 
+  /** The client types `create`, `update` and filters from this; without it they accept any value of the storage type. */
+  override renderInputType(params: TypedParams): string {
+    return params.tsType;
+  }
+
   override factory(_params: TypedParams): (ctx: CodecInstanceContext) => TypedJsonCodecClass<unknown> {
     return () => new TypedJsonCodecClass<unknown>(this, pgJsonb);
   }
@@ -112,6 +117,11 @@ export class TypedTextDescriptor extends PostgresCodecDescriptor<TypedParams> {
   override readonly paramsSchema: StandardSchemaV1<TypedParams> = typedParamsSchema;
 
   override renderOutputType(params: TypedParams): string {
+    return params.tsType;
+  }
+
+  /** The client types `create`, `update` and filters from this; without it they accept any value of the storage type. */
+  override renderInputType(params: TypedParams): string {
     return params.tsType;
   }
 
